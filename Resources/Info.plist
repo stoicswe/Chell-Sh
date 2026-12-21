@@ -32,18 +32,5 @@
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
-	<key>UTExportedTypeDeclarations</key>
-	<array>
-		<dict>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.data</string>
-			</array>
-			<key>UTTypeDescription</key>
-			<string>Chell Tab</string>
-			<key>UTTypeIdentifier</key>
-			<string>sh.chell.tab</string>
-		</dict>
-	</array>
 </dict>
 </plist>

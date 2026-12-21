@@ -397,6 +397,30 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         select(s)
     }
 
+    /// The drop target under a screen point, in whichever tab strip is showing.
+    func dropTarget(atScreenPoint p: NSPoint) -> TabDropTarget? {
+        guard let window else { return nil }
+        let vertical = AppSettings.shared.tabLayout == .vertical
+        let host: NSView = vertical ? root.sidebar : root.tabBar
+        let zone: TabZone = vertical ? .sidebar : .bar
+        // NSHostingView is flipped, matching SwiftUI's top-left coordinates.
+        let local = host.convert(window.convertPoint(fromScreen: p), from: nil)
+        guard !host.isHidden, host.bounds.contains(local) else { return nil }
+        if let id = model.tabFrames[zone]?.first(where: { $0.value.values.contains { $0.contains(local) } })?.key,
+           model.tabs.contains(where: { $0.id == id }) { return .tab(id) }
+        if let g = model.groupFrames[zone]?.first(where: { $0.value.values.contains { $0.contains(local) } })?.key,
+           model.groupNames.contains(g) { return .group(g) }
+        return .bar
+    }
+
+    func drop(_ id: UUID, on target: TabDropTarget) {
+        switch target {
+        case .tab(let t): if let tab = model.tabs.first(where: { $0.id == t }) { dropTab(id, onto: tab) }
+        case .group(let g): dropTab(id, intoGroup: g)
+        case .bar: dropTab(id, intoGroup: nil)
+        }
+    }
+
     /// Every open window controller, for moving tabs between windows.
     nonisolated(unsafe) static var all: [WeakController] = []
     struct WeakController { weak var value: TerminalWindowController? }

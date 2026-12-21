@@ -39,7 +39,6 @@ struct VerticalTabsView: View {
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .modifier(GroupDropModifier(group: nil, model: model))
         }
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(6)
@@ -47,6 +46,7 @@ struct VerticalTabsView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.tabs.map(\.id))
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.tabs.map { $0.group ?? "" })
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.collapsedGroups)
+        .coordinateSpace(.named(WindowModel.tabSpace))
     }
 }
 
@@ -84,7 +84,7 @@ private struct SidebarSection: View {
                 }
                 .buttonStyle(.plain)
                 .contextMenu { GroupContextMenu(name: name, model: model) }
-                .modifier(GroupDropModifier(group: name, model: model))
+                .modifier(GroupDropModifier(group: name, model: model, zone: .sidebar, cornerRadius: 8))
             }
             if !collapsed {
                 ForEach(cluster.tabs) { tab in
@@ -126,13 +126,7 @@ private struct SidebarRow: View {
             .buttonStyle(.plain)
             .overlay(alignment: .trailing) {
                 if model.tabs.count > 1 {
-                    Button { model.onClose(tab) } label: {
-                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
-                            .frame(width: 16, height: 16)
-                            .background(Circle().fill(.primary.opacity(0.1)))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    CloseTabButton(size: 16) { model.onClose(tab) }
                     .padding(.trailing, 8)
                     .opacity(hovering ? 1 : 0)
                     .allowsHitTesting(hovering)
@@ -142,7 +136,7 @@ private struct SidebarRow: View {
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .help(tab.cwd)
             .contextMenu { TabContextMenu(tab: tab, model: model) }
-            .modifier(TabDragModifier(tab: tab, model: model))
+            .modifier(TabDragModifier(tab: tab, model: model, zone: .sidebar, cornerRadius: 9))
     }
 
     private var row: some View {

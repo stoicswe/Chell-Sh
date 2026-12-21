@@ -28,6 +28,17 @@ final class WindowModel {
     /// A dragged tab was dropped on a group header, or on empty bar space (nil: no group).
     @ObservationIgnored var onDropOnGroup: (UUID, String?) -> Void = { _, _ in }
 
+    /// The tab being dragged in this window, and the drop target under the pointer.
+    var draggingID: UUID?
+    var dropHighlight: TabDropTarget?
+    /// Where tabs and group headers sit, in each tab strip's own coordinates (top-left origin),
+    /// per view copy (see TabDragModifier).
+    @ObservationIgnored var tabFrames: [TabZone: [UUID: [UUID: CGRect]]] = [:]
+    @ObservationIgnored var groupFrames: [TabZone: [String: [UUID: CGRect]]] = [:]
+
+    /// A frame of the tab in a strip, if it is laid out there.
+    func frame(of id: UUID, in zone: TabZone) -> CGRect? { tabFrames[zone]?[id]?.values.first }
+
     /// The group a tab is shown in: groups the user made always count; automatic ones only
     /// while AI organization is on.
     static func visibleGroup(of t: TerminalSession) -> String? {

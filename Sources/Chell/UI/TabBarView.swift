@@ -3,6 +3,8 @@ import SwiftUI
 /// The Liquid Glass tab strip shown in the title bar.
 struct TabBarView: View {
     @Bindable var model: WindowModel
+    /// Width of all tabs laid out; the strip is no wider, so "+" follows the last tab.
+    @State private var tabsWidth: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 8) {
@@ -15,9 +17,14 @@ struct TabBarView: View {
                         }
                     }
                     .padding(.horizontal, 2)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { tabsWidth = $0 }
                 }
             }
             .scrollClipDisabled()
+            // Hugs the tabs; once they no longer fit it takes the space left and scrolls,
+            // keeping "+" at the right edge.
+            .frame(maxWidth: max(tabsWidth, 1))
+            .layoutPriority(1)
 
             if model.isOrganizing {
                 Image(systemName: "sparkles")
@@ -35,14 +42,16 @@ struct TabBarView: View {
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
             .help("New Tab (⌘N)")
+
+            Spacer(minLength: 0)
         }
         .padding(.trailing, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .modifier(GroupDropModifier(group: nil, model: model))
         .ignoresSafeArea()
         .background(Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()))
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: model.tabs.map(\.id))
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: model.tabs.map { $0.group ?? "" })
+        .coordinateSpace(.named(WindowModel.tabSpace))
     }
 }
 
@@ -62,7 +71,7 @@ private struct ClusterView: View {
                     .lineLimit(1)
                     .contentShape(Rectangle())
                     .contextMenu { GroupContextMenu(name: name, model: model) }
-                    .modifier(GroupDropModifier(group: name, model: model, cornerRadius: 8))
+                    .modifier(GroupDropModifier(group: name, model: model, zone: .bar, cornerRadius: 8))
                     .help("Right-click to rename or ungroup")
             }
             ForEach(cluster.tabs) { tab in
@@ -119,13 +128,7 @@ private struct TabPill: View {
         .buttonStyle(.plain)
         .overlay(alignment: .trailing) {
             if canClose {
-                Button { model.onClose(tab) } label: {
-                    Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
-                        .frame(width: 14, height: 14)
-                        .background(Circle().fill(.primary.opacity(0.1)))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                CloseTabButton(size: 14) { model.onClose(tab) }
                 .padding(.trailing, 5)
                 .opacity(hovering ? 1 : 0)
                 .allowsHitTesting(hovering)
@@ -135,6 +138,26 @@ private struct TabPill: View {
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .help(tab.cwd)
         .contextMenu { TabContextMenu(tab: tab, model: model) }
-        .modifier(TabDragModifier(tab: tab, model: model))
+        .modifier(TabDragModifier(tab: tab, model: model, zone: .bar))
+    }
+}
+
+
+/// A tab's close button: a red Liquid Glass circle with a white x.
+struct CloseTabButton: View {
+    let size: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: size * 0.5, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+                .glassEffect(.regular.tint(Color(red: 1.0, green: 0.27, blue: 0.23).opacity(0.9)).interactive(), in: .circle)
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.default)   // a plain pointer over close, not the tab's grab hand
     }
 }
