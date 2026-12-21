@@ -1234,5 +1234,5 @@ extension Array {
 }
 
 enum AppInfo {
-    static let version = "1.0"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
 }

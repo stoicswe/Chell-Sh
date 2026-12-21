@@ -16,6 +16,9 @@ A minimalist, fast terminal for macOS, written in Swift, with Liquid Glass throu
   - working-directory and title reporting
   - completion and history defaults when you haven't configured them
   - **syntax highlighting as you type** and **history suggestions** (`→` accepts). If you already use zsh-syntax-highlighting or zsh-autosuggestions, Chell leaves those features to them.
+- **Vertical tabs** (`⌃⌘S`, or in Settings): a glass sidebar with AI groups as collapsible sections. Each row shows the tab's folder or running command.
+- **Session restore**: windows, tabs, names, groups, recent commands and scrollback (with colors) come back after quitting, updating or restarting the Mac. Each tab starts a fresh shell in its old folder. Shutting down is never held up by a "processes are running" prompt.
+- **Updates**: Chell checks this repo's GitHub releases daily (or via **Chell → Check for Updates…**). It can download the new version, verify it against its published SHA-256 checksum and code signature, and relaunch into it.
 - Light and dark themes (follow the system or pick one), `⌘+` / `⌘-` font size, drag-and-drop paths, `⌘`-click links.
 
 ## Build
@@ -29,6 +32,16 @@ swift test                    # emulator unit tests
 ```
 
 If `xcode-select` points at the Command Line Tools, the script uses `/Applications/Xcode.app` automatically.
+
+## Releases
+
+Every push to `main` runs [.github/workflows/release.yml](.github/workflows/release.yml), which tests, builds and publishes a GitHub release. The version comes from the build's UTC date and time:
+
+- app version `2026.12.21`, build number `20261221143005`
+- tag `v2026.12.21-143005`
+- download `Chell-v2026.12.21-143005.zip` (with a `.sha256` checksum)
+
+It can also be started by hand from the Actions tab. Builds are ad-hoc signed until a Developer ID certificate is added.
 
 ## Distribution
 

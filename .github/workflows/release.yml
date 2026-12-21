@@ -1,0 +1,85 @@
+name: Build & Release
+
+# Every push to main is tested, built and published as a GitHub release whose
+# version comes from the build's UTC date and time.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # create tags and releases
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
+      - name: Compute version
+        id: version
+        run: |
+          NOW=$(date -u +%s)
+          VERSION=$(date -u -r "$NOW" +%Y.%-m.%-d)                # 2026.12.21
+          BUILD_NUMBER=$(date -u -r "$NOW" +%Y%m%d%H%M%S)          # 20261221143005
+          TAG="v${VERSION}-$(date -u -r "$NOW" +%H%M%S)"           # v2026.12.21-143005
+          {
+            echo "version=$VERSION"
+            echo "build_number=$BUILD_NUMBER"
+            echo "tag=$TAG"
+            echo "title=Chell $VERSION ($(date -u -r "$NOW" '+%H:%M') UTC)"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version $VERSION, build $BUILD_NUMBER, tag $TAG"
+
+      - name: Test
+        run: swift test
+
+      - name: Build app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+        run: scripts/build-app.sh release
+
+      - name: Package
+        id: package
+        run: |
+          ZIP="Chell-${{ steps.version.outputs.tag }}.zip"
+          ditto -c -k --sequesterRsrc --keepParent build/Chell.app "build/$ZIP"
+          (cd build && shasum -a 256 "$ZIP" > "$ZIP.sha256")
+          echo "zip=build/$ZIP" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          TITLE: ${{ steps.version.outputs.title }}
+          ZIP: ${{ steps.package.outputs.zip }}
+        run: |
+          cat > notes.md <<NOTES
+          Automated build of \`${GITHUB_SHA::7}\` from \`main\`.
+
+          **Install:** unzip, move **Chell.app** to Applications. This build is ad-hoc signed
+          (not notarized), so the first time, Control-click the app and choose **Open**, or run
+          \`xattr -dr com.apple.quarantine /Applications/Chell.app\`.
+
+          Requires macOS 26 or later.
+          NOTES
+          gh release create "$TAG" "$ZIP" "$ZIP.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "$TITLE" \
+            --notes-file notes.md \
+            --generate-notes \
+            --latest

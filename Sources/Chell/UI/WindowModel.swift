@@ -8,6 +8,8 @@ final class WindowModel {
     var selectedID: UUID?
     var isOrganizing = false
     var engineLabel = ""
+    /// Group sections folded closed in the vertical sidebar.
+    var collapsedGroups: Set<String> = []
 
     @ObservationIgnored var onNewTab: () -> Void = {}
     @ObservationIgnored var onSelect: (TerminalSession) -> Void = { _ in }

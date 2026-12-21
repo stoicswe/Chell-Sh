@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import Observation
 
@@ -22,12 +23,22 @@ final class TerminalSession: Identifiable, TerminalDelegate {
     var hasBell = false
     /// The user removed this tab from its group; automatic grouping leaves it alone.
     var ungrouped = false
+    /// A color the user picked for this tab: a CursorPresets id, or nil for none.
+    var colorID: String?
+
+    /// The tab's chosen color, from the cursor color presets.
+    var tabColor: Color? {
+        guard let colorID, let p = CursorPresets.all.first(where: { $0.id == colorID }) else { return nil }
+        return Color(nsColor: p.color.nsColor)
+    }
 
     @ObservationIgnored let terminal: Terminal
     @ObservationIgnored private(set) var process: PTYProcess?
     @ObservationIgnored private(set) lazy var view: TerminalView = TerminalView(session: self)
     @ObservationIgnored var onExit: ((TerminalSession) -> Void)?
     @ObservationIgnored var onMetadataChange: ((TerminalSession) -> Void)?
+    /// Scrollback from a saved session, replayed before the new shell starts.
+    @ObservationIgnored private var restoredHistory: String?
 
     var displayTitle: String {
         if let userName, !userName.isEmpty { return userName }
@@ -55,9 +66,26 @@ final class TerminalSession: Identifiable, TerminalDelegate {
         terminal.delegate = self
     }
 
+    /// Fills in a tab from a saved session (before `start()`).
+    func restore(from saved: SavedTab) {
+        userName = saved.userName
+        aiName = saved.aiName
+        group = saved.group
+        ungrouped = saved.ungrouped
+        colorID = saved.colorID
+        recentCommands = saved.recentCommands
+        restoredHistory = saved.history
+    }
+
     /// Starts the shell sized to the view's current grid.
     func start() {
         guard process == nil else { return }
+        if let history = restoredHistory, !history.isEmpty {
+            restoredHistory = nil
+            terminal.feed(history)
+            let stamp = Date().formatted(date: .abbreviated, time: .shortened)
+            terminal.feed("\r\n\u{1b}[0;2m── restored \(stamp) ──\u{1b}[0m\r\n")
+        }
         let settings = AppSettings.shared
         let shell = ShellIntegration.userShell
         let name = "-" + (shell as NSString).lastPathComponent   // login shell

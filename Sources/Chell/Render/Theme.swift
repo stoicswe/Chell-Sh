@@ -16,6 +16,11 @@ struct Theme {
         var cgColor: CGColor { CGColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1) }
         var nsColor: NSColor { NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1) }
         var tuple: (UInt8, UInt8, UInt8) { (r, g, b) }
+        /// Blends toward `other` by `amount` (0 = self, 1 = other).
+        func mixed(with other: RGB, amount: Double) -> RGB {
+            func m(_ a: UInt8, _ b: UInt8) -> UInt8 { UInt8((Double(a) * (1 - amount) + Double(b) * amount).rounded()) }
+            return RGB(r: m(r, other.r), g: m(g, other.g), b: m(b, other.b))
+        }
         var luminance: Double { (0.2126 * Double(r) + 0.7152 * Double(g) + 0.0722 * Double(b)) / 255 }
     }
 
@@ -31,8 +36,17 @@ struct Theme {
                0x6E6E73, 0xE0484D, 0x2A9F4A, 0xB37E00, 0x2F7BFF, 0xA855E0, 0x0096A6, 0x48484A].map(RGB.init),
         isDark: false)
 
+    /// The selected color scheme's variant for this appearance, with the cursor color override.
     static func current(for appearance: NSAppearance) -> Theme {
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+        let settings = AppSettings.shared
+        let scheme = ColorSchemes.scheme(id: settings.colorSchemeID)
+        var t = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? scheme.dark : scheme.light
+        if let cursor = CursorPresets.selected(settings) {
+            t.cursor = cursor
+            // Selection takes the cursor color, mixed toward the background so text stays readable.
+            t.selection = cursor.mixed(with: t.background, amount: t.isDark ? 0.45 : 0.6)
+        }
+        return t
     }
 
     /// The 256-color palette entry.

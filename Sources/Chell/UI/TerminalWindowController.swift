@@ -1,13 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// Root view that keeps the tab bar on top and the active terminal below it.
+/// Root view: glass background, the tab bar on top or the tab sidebar on the left, and the
+/// active terminal.
 final class WindowRootView: NSView {
     let glass = NSGlassEffectView()
     let tint = NSView()
     let tabBar: NSView
+    let sidebar: NSHostingView<VerticalTabsView>
     let terminalContainer = NSView()
     static let trafficLightWidth: CGFloat = 78
+    static let sidebarWidth: CGFloat = 232
+    private var sidebarHeader: CGFloat = 0
 
     /// Height of the tab strip: twice the traffic lights' vertical center, so tabs line up with them.
     var tabBarHeight: CGFloat {
@@ -16,8 +20,9 @@ final class WindowRootView: NSView {
         return max(30, (center * 2).rounded())
     }
 
-    init(tabBar: NSView) {
+    init(tabBar: NSView, sidebar: NSHostingView<VerticalTabsView>) {
         self.tabBar = tabBar
+        self.sidebar = sidebar
         super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 560))
         glass.style = .regular
         glass.cornerRadius = 0
@@ -26,6 +31,7 @@ final class WindowRootView: NSView {
         addSubview(tint)
         addSubview(terminalContainer)
         addSubview(tabBar)
+        addSubview(sidebar)
         updateTint()
     }
 
@@ -50,11 +56,27 @@ final class WindowRootView: NSView {
         glass.frame = bounds
         tint.frame = bounds
         let fullScreen = window?.styleMask.contains(.fullScreen) ?? false
-        let leading = fullScreen ? 8 : WindowRootView.trafficLightWidth
         let barH = fullScreen ? 34 : tabBarHeight
-        tabBar.frame = NSRect(x: leading, y: 0, width: bounds.width - leading, height: barH)
-        let top = barH + 4
-        terminalContainer.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+        if AppSettings.shared.tabLayout == .vertical {
+            tabBar.isHidden = true
+            sidebar.isHidden = false
+            let w = WindowRootView.sidebarWidth
+            sidebar.frame = NSRect(x: 0, y: 0, width: w, height: bounds.height)
+            // The sidebar panel is inset 6pt; its header row holds the traffic lights.
+            let header = max(30, barH - 6)
+            if header != sidebarHeader {
+                sidebarHeader = header
+                sidebar.rootView = VerticalTabsView(model: sidebar.rootView.model, headerHeight: header)
+            }
+            terminalContainer.frame = NSRect(x: w, y: 8, width: max(0, bounds.width - w), height: max(0, bounds.height - 8))
+        } else {
+            tabBar.isHidden = false
+            sidebar.isHidden = true
+            let leading = fullScreen ? 8 : WindowRootView.trafficLightWidth
+            tabBar.frame = NSRect(x: leading, y: 0, width: bounds.width - leading, height: barH)
+            let top = barH + 4
+            terminalContainer.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+        }
         for v in terminalContainer.subviews { v.frame = terminalContainer.bounds }
     }
 }
@@ -66,7 +88,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     private var root: WindowRootView!
     var onClose: ((TerminalWindowController) -> Void)?
 
-    init(cwd: String? = nil) {
+    init(cwd: String? = nil, restoring saved: SavedWindow? = nil) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 580),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
@@ -78,13 +100,17 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         window.minSize = NSSize(width: 420, height: 240)
         window.appearance = AppSettings.shared.appearance
         window.title = "Chell"
+        window.isRestorable = false   // Chell restores its own sessions (SessionStore)
         super.init(window: window)
         window.delegate = self
 
         let host = NSHostingView(rootView: TabBarView(model: model))
         host.sizingOptions = []
         host.safeAreaRegions = []   // the bar lives in the title bar; don't inset it below
-        root = WindowRootView(tabBar: host)
+        let side = NSHostingView(rootView: VerticalTabsView(model: model, headerHeight: 30))
+        side.sizingOptions = []
+        side.safeAreaRegions = []
+        root = WindowRootView(tabBar: host, sidebar: side)
         window.contentView = root
 
         model.onNewTab = { [weak self] in self?.newTab() }
@@ -99,8 +125,19 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         }
 
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: AppSettings.didChange, object: nil)
-        newTab(cwd: cwd)
-        window.center()
+        if let saved, !saved.tabs.isEmpty {
+            let frame = NSRectFromString(saved.frame)
+            if frame.width >= window.minSize.width, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
+                window.setFrame(frame, display: false)
+            } else {
+                window.center()
+            }
+            for tab in saved.tabs { newTab(cwd: tab.cwd, restoring: tab, organize: false) }
+            selectTab(at: min(max(0, saved.selectedIndex), model.tabs.count - 1))
+        } else {
+            newTab(cwd: cwd)
+            window.center()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -108,6 +145,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     @objc private func settingsChanged() {
         window?.appearance = AppSettings.shared.appearance
         root.updateTint()
+        root.needsLayout = true
         scheduleOrganize()
     }
 
@@ -115,13 +153,17 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 
     var selectedSession: TerminalSession? { model.selected }
 
-    func newTab(cwd: String? = nil) {
+    func newTab(cwd: String? = nil, restoring saved: SavedTab? = nil, organize: Bool = true) {
         let dir = cwd ?? selectedSession?.cwd
         let s = TerminalSession(cwd: dir)
         s.onExit = { [weak self] session in self?.removeTab(session) }
         s.onMetadataChange = { [weak self] _ in self?.scheduleOrganize() }
-        // Insert next to the current tab so related work stays together.
-        if let cur = selectedSession, let i = model.tabs.firstIndex(where: { $0 === cur }) {
+        root.layoutSubtreeIfNeeded()   // size the grid before the shell (or restored text) arrives
+        if let saved {
+            s.restore(from: saved)
+            model.tabs.append(s)
+        } else if let cur = selectedSession, let i = model.tabs.firstIndex(where: { $0 === cur }) {
+            // Insert next to the current tab so related work stays together.
             s.group = cur.group
             model.tabs.insert(s, at: i + 1)
         } else {
@@ -132,11 +174,12 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         root.terminalContainer.addSubview(s.view)
         select(s)
         s.start()
-        scheduleOrganize()
+        if organize { scheduleOrganize() }
     }
 
     func select(_ s: TerminalSession) {
         model.selectedID = s.id
+        if let g = s.group { model.collapsedGroups.remove(g) }
         s.hasBell = false
         for t in model.tabs {
             t.view.isHidden = t !== s

@@ -78,22 +78,42 @@ private struct TabPill: View {
 
     private var isSelected: Bool { model.selectedID == tab.id }
 
+    private var canClose: Bool { model.tabs.count > 1 }
+
     var body: some View {
-        HStack(spacing: 5) {
-            if tab.isSecureInput {
-                Image(systemName: "lock.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.orange)
-            } else if tab.hasBell && !isSelected {
-                Circle().fill(.orange).frame(width: 6, height: 6)
-            } else if tab.runningCommand != nil {
-                Circle().fill(.green.opacity(0.8)).frame(width: 5, height: 5)
+        // A real Button: it wins over the title bar's window-drag gesture, so clicks always select.
+        Button { model.onSelect(tab) } label: {
+            HStack(spacing: 5) {
+                if tab.isSecureInput {
+                    Image(systemName: "lock.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.orange)
+                } else if tab.hasBell && !isSelected {
+                    Circle().fill(.orange).frame(width: 6, height: 6)
+                } else if tab.runningCommand != nil {
+                    Circle().fill(.green.opacity(0.8)).frame(width: 5, height: 5)
+                }
+                Text(tab.displayTitle)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .contentTransition(.opacity)
             }
-            Text(tab.displayTitle)
-                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? .primary : .secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .contentTransition(.opacity)
-            if hovering && model.tabs.count > 1 {
+            // Room for the close button is always reserved, so hovering never resizes the tab.
+            .padding(.leading, 10)
+            .padding(.trailing, canClose ? 24 : 10)
+            .frame(minWidth: 64, maxWidth: 190, minHeight: 22)
+            .background {
+                if let c = tab.tabColor {
+                    Capsule().fill(c.opacity(isSelected ? 0.38 : 0.18))
+                } else if isSelected {
+                    Capsule().fill(.primary.opacity(0.13))
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            if canClose {
                 Button { model.onClose(tab) } label: {
                     Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                         .frame(width: 14, height: 14)
@@ -101,25 +121,14 @@ private struct TabPill: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .transition(.opacity)
+                .padding(.trailing, 5)
+                .opacity(hovering ? 1 : 0)
+                .allowsHitTesting(hovering)
+                .help("Close Tab")
             }
         }
-        .padding(.horizontal, 10)
-        .frame(minWidth: 64, maxWidth: 190, minHeight: 22)
-        .background {
-            if isSelected { Capsule().fill(.primary.opacity(0.13)) }
-        }
-        .contentShape(Capsule())
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
-        .onTapGesture { model.onSelect(tab) }
         .help(tab.cwd)
-        .contextMenu {
-            Button("Rename Tab…") { model.onRename(tab) }
-            if tab.userName != nil { Button("Use Automatic Name") { tab.userName = nil } }
-            if tab.group != nil { Button("Remove from Group") { model.onUngroup(tab) } }
-            Button("Organize Tabs Now") { model.onOrganize() }
-            Divider()
-            Button("Close Tab") { model.onClose(tab) }
-        }
+        .contextMenu { TabContextMenu(tab: tab, model: model) }
     }
 }

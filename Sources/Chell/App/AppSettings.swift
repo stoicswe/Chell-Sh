@@ -1,6 +1,12 @@
 import AppKit
 import Observation
 
+enum TabLayout: String, CaseIterable, Identifiable {
+    case horizontal, vertical
+    var id: String { rawValue }
+    var label: String { self == .horizontal ? "Tabs on Top" : "Vertical Sidebar" }
+}
+
 enum ThemeMode: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
@@ -33,6 +39,16 @@ final class AppSettings {
     var syntaxHighlighting: Bool { didSet { d.set(syntaxHighlighting, forKey: "syntaxHighlighting") } }
     var autosuggestions: Bool { didSet { d.set(autosuggestions, forKey: "autosuggestions") } }
     var scrollbackLines: Int { didSet { d.set(scrollbackLines, forKey: "scrollbackLines") } }
+    var colorSchemeID: String { didSet { d.set(colorSchemeID, forKey: "colorScheme"); notify() } }
+    /// "theme" (scheme default), a CursorPresets id, or "custom" (uses customCursorColor).
+    var cursorColorID: String { didSet { d.set(cursorColorID, forKey: "cursorColor"); notify() } }
+    var customCursorColor: String { didSet { d.set(customCursorColor, forKey: "customCursorColor"); notify() } }
+    var tabLayout: TabLayout { didSet { d.set(tabLayout.rawValue, forKey: "tabLayout"); notify() } }
+    var restoreSessions: Bool { didSet { d.set(restoreSessions, forKey: "restoreSessions") } }
+    var restoreScrollback: Bool { didSet { d.set(restoreScrollback, forKey: "restoreScrollback") } }
+    var automaticUpdateChecks: Bool {
+        didSet { d.set(automaticUpdateChecks, forKey: "automaticUpdateChecks"); UpdateChecker.shared.startAutomaticChecks() }
+    }
 
     private init() {
         d.register(defaults: [
@@ -49,6 +65,13 @@ final class AppSettings {
             "syntaxHighlighting": true,
             "autosuggestions": true,
             "scrollbackLines": 10_000,
+            "tabLayout": TabLayout.horizontal.rawValue,
+            "colorScheme": "default",
+            "cursorColor": "theme",
+            "customCursorColor": "#8BB86B",
+            "restoreSessions": true,
+            "restoreScrollback": true,
+            "automaticUpdateChecks": true,
         ])
         theme = ThemeMode(rawValue: d.string(forKey: "theme") ?? "") ?? .system
         fontName = d.string(forKey: "fontName") ?? ""
@@ -63,6 +86,13 @@ final class AppSettings {
         syntaxHighlighting = d.bool(forKey: "syntaxHighlighting")
         autosuggestions = d.bool(forKey: "autosuggestions")
         scrollbackLines = d.integer(forKey: "scrollbackLines")
+        colorSchemeID = d.string(forKey: "colorScheme") ?? "default"
+        cursorColorID = d.string(forKey: "cursorColor") ?? "theme"
+        customCursorColor = d.string(forKey: "customCursorColor") ?? "#8BB86B"
+        tabLayout = TabLayout(rawValue: d.string(forKey: "tabLayout") ?? "") ?? .horizontal
+        restoreSessions = d.bool(forKey: "restoreSessions")
+        restoreScrollback = d.bool(forKey: "restoreScrollback")
+        automaticUpdateChecks = d.bool(forKey: "automaticUpdateChecks")
     }
 
     static let didChange = Notification.Name("ChellSettingsDidChange")
