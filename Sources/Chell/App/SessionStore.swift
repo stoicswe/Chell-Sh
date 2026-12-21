@@ -22,6 +22,7 @@ struct SavedTab: Codable {
     var group: String?
     var ungrouped: Bool
     var colorID: String? = nil  // absent in sessions saved by older builds
+    var manualGroup: Bool? = nil
     var recentCommands: [String]
     var history: String?       // ANSI text of scrollback + screen
 }
@@ -47,7 +48,7 @@ enum SessionStore {
             guard let w = c.window, !c.model.tabs.isEmpty else { continue }
             let tabs = c.model.tabs.map { t in
                 SavedTab(cwd: t.cwd, userName: t.userName, aiName: t.aiName, group: t.group, ungrouped: t.ungrouped,
-                         colorID: t.colorID, recentCommands: t.recentCommands,
+                         colorID: t.colorID, manualGroup: t.manualGroup, recentCommands: t.recentCommands,
                          history: withHistory ? t.terminal.serializedHistory(maxLines: maxHistoryLines) : nil)
             }
             let sel = c.model.tabs.firstIndex { $0.id == c.model.selectedID } ?? 0

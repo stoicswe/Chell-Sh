@@ -23,6 +23,8 @@ final class TerminalSession: Identifiable, TerminalDelegate {
     var hasBell = false
     /// The user removed this tab from its group; automatic grouping leaves it alone.
     var ungrouped = false
+    /// The user put this tab in its group; automatic organizing never moves it.
+    var manualGroup = false
     /// A color the user picked for this tab: a CursorPresets id, or nil for none.
     var colorID: String?
 
@@ -73,6 +75,7 @@ final class TerminalSession: Identifiable, TerminalDelegate {
         group = saved.group
         ungrouped = saved.ungrouped
         colorID = saved.colorID
+        manualGroup = saved.manualGroup ?? false
         recentCommands = saved.recentCommands
         restoredHistory = saved.history
     }

@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
         ShellIntegration.install()
         NSApp.mainMenu = buildMenu()
+        TabDragCoordinator.shared.onDetach = { [weak self] id, point in self?.detachTab(id, at: point) }
         SecureInputController.shared.focusedSession = { [weak self] in self?.activeController?.selectedSession }
 
         if let state = SessionStore.load() {
@@ -80,6 +81,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var activeView: TerminalView? { activeController?.selectedSession?.view }
 
     // MARK: - Actions
+
+    /// Opens a dragged-out tab in its own window where it was dropped.
+    private func detachTab(_ id: UUID, at point: NSPoint) {
+        guard let (source, tab) = TerminalWindowController.owner(of: id) else { return }
+        // A window's only tab: dragging it out would just recreate the same window.
+        guard source.model.tabs.count > 1 else { return }
+        source.detach(tab)
+        let wc = TerminalWindowController(adopting: tab)
+        if let w = wc.window, let size = source.window?.frame.size { w.setFrame(NSRect(origin: w.frame.origin, size: size), display: false) }
+        wc.window?.setFrameTopLeftPoint(NSPoint(x: point.x - 120, y: point.y + 14))
+        track(wc)
+    }
 
     @objc func newWindow(_ sender: Any?) {
         let wc = TerminalWindowController(cwd: activeController?.selectedSession?.cwd)

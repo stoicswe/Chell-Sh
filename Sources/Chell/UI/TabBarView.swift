@@ -38,6 +38,7 @@ struct TabBarView: View {
         }
         .padding(.trailing, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .modifier(GroupDropModifier(group: nil, model: model))
         .ignoresSafeArea()
         .background(Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()))
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: model.tabs.map(\.id))
@@ -59,6 +60,10 @@ private struct ClusterView: View {
                     .padding(.leading, 8)
                     .padding(.trailing, 2)
                     .lineLimit(1)
+                    .contentShape(Rectangle())
+                    .contextMenu { GroupContextMenu(name: name, model: model) }
+                    .modifier(GroupDropModifier(group: name, model: model, cornerRadius: 8))
+                    .help("Right-click to rename or ungroup")
             }
             ForEach(cluster.tabs) { tab in
                 TabPill(tab: tab, model: model, grouped: cluster.name != nil)
@@ -130,5 +135,6 @@ private struct TabPill: View {
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .help(tab.cwd)
         .contextMenu { TabContextMenu(tab: tab, model: model) }
+        .modifier(TabDragModifier(tab: tab, model: model))
     }
 }

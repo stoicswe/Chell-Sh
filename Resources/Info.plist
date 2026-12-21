@@ -2,20 +2,48 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key><string>Chell</string>
-	<key>CFBundleDisplayName</key><string>Chell</string>
-	<key>CFBundleIdentifier</key><string>sh.chell.Chell</string>
-	<key>CFBundleExecutable</key><string>Chell</string>
-	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.0</string>
-	<key>CFBundleVersion</key><string>1</string>
-	<key>CFBundleIconFile</key><string>AppIcon</string>
-	<key>LSMinimumSystemVersion</key><string>26.0</string>
-	<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
-	<key>NSHighResolutionCapable</key><true/>
-	<key>NSPrincipalClass</key><string>NSApplication</string>
-	<key>ChellUpdateRepository</key><string>stoicswe/Chell-Sh</string>
-	<key>NSSupportsAutomaticTermination</key><false/>
-	<key>NSHumanReadableCopyright</key><string>Chell — a minimalist terminal for macOS.</string>
+	<key>CFBundleDisplayName</key>
+	<string>Chell</string>
+	<key>CFBundleExecutable</key>
+	<string>Chell</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>sh.chell.Chell</string>
+	<key>CFBundleName</key>
+	<string>Chell</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>ChellUpdateRepository</key>
+	<string>stoicswe/Chell-Sh</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Chell — a minimalist terminal for macOS.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Chell Tab</string>
+			<key>UTTypeIdentifier</key>
+			<string>sh.chell.tab</string>
+		</dict>
+	</array>
 </dict>
 </plist>

@@ -339,13 +339,13 @@ final class TerminalView: NSView, NSTextInputClient {
 
     override func becomeFirstResponder() -> Bool {
         if terminal.focusReporting { session.send("\u{1b}[I") }
-        DispatchQueue.main.async { self.updateCursor(animated: false) }
+        DispatchQueue.main.async { [weak self] in self?.updateCursor(animated: false) }
         return true
     }
 
     override func resignFirstResponder() -> Bool {
         if terminal.focusReporting { session.send("\u{1b}[O") }
-        DispatchQueue.main.async { self.updateCursor(animated: false) }
+        DispatchQueue.main.async { [weak self] in self?.updateCursor(animated: false) }
         return true
     }
 

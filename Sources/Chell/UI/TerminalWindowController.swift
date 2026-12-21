@@ -85,10 +85,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     let model = WindowModel()
     private let organizer = TabOrganizer()
     private var organizeTask: Task<Void, Never>?
-    private var root: WindowRootView!
+    private(set) var root: WindowRootView!
     var onClose: ((TerminalWindowController) -> Void)?
 
-    init(cwd: String? = nil, restoring saved: SavedWindow? = nil) {
+    init(cwd: String? = nil, restoring saved: SavedWindow? = nil, adopting tab: TerminalSession? = nil) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 580),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
@@ -120,8 +120,42 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         model.onOrganize = { [weak self] in self?.organizeNow(force: true) }
         model.onUngroup = { [weak self] tab in
             tab.ungrouped = true
+            tab.manualGroup = false
             tab.group = nil
-            self?.root.needsLayout = true
+            self?.regroupOrder()
+        }
+        model.onNewGroup = { [weak self] tab in
+            self?.promptForGroupName(title: "New Group", button: "Create", initial: "") { name in
+                self?.assign(tab, to: name)
+            }
+        }
+        model.onMoveToGroup = { [weak self] tab, name in self?.assign(tab, to: name) }
+        model.onDropTab = { [weak self] id, target in self?.dropTab(id, onto: target) }
+        model.onDropOnGroup = { [weak self] id, group in self?.dropTab(id, intoGroup: group) }
+        model.onRenameGroup = { [weak self] old in
+            self?.promptForGroupName(title: "Rename Group", button: "Rename", initial: old) { name in
+                guard let self else { return }
+                for t in self.model.tabs where t.group == old { t.group = name; t.manualGroup = true; t.ungrouped = false }
+                if self.model.collapsedGroups.remove(old) != nil { self.model.collapsedGroups.insert(name) }
+                self.regroupOrder()
+            }
+        }
+        model.onDissolveGroup = { [weak self] name in
+            guard let self else { return }
+            for t in self.model.tabs where t.group == name { t.group = nil; t.manualGroup = false; t.ungrouped = true }
+            self.model.collapsedGroups.remove(name)
+            self.regroupOrder()
+        }
+        model.onNewTabInGroup = { [weak self] name in
+            guard let self else { return }
+            let anchor = self.model.tabs.last { $0.group == name }
+            if let anchor { self.select(anchor) }
+            self.newTab()
+            if let s = self.selectedSession {
+                s.group = name
+                s.manualGroup = anchor?.manualGroup ?? true
+                self.regroupOrder()
+            }
         }
 
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: AppSettings.didChange, object: nil)
@@ -134,10 +168,14 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
             }
             for tab in saved.tabs { newTab(cwd: tab.cwd, restoring: tab, organize: false) }
             selectTab(at: min(max(0, saved.selectedIndex), model.tabs.count - 1))
+        } else if let tab {
+            adopt(tab, at: nil)
+            window.center()
         } else {
             newTab(cwd: cwd)
             window.center()
         }
+        TerminalWindowController.all.append(WeakController(value: self))
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -165,6 +203,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         } else if let cur = selectedSession, let i = model.tabs.firstIndex(where: { $0 === cur }) {
             // Insert next to the current tab so related work stays together.
             s.group = cur.group
+            s.manualGroup = cur.manualGroup
             model.tabs.insert(s, at: i + 1)
         } else {
             model.tabs.append(s)
@@ -255,7 +294,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 
     func scheduleOrganize() {
         guard AppSettings.shared.aiTabOrganization else {
-            for t in model.tabs { t.aiName = nil; t.group = nil }
+            for t in model.tabs where !t.manualGroup { t.aiName = nil; t.group = nil }
             return
         }
         organizeTask?.cancel()
@@ -292,9 +331,120 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         for a in assignments {
             guard let t = model.tabs.first(where: { $0.number == a.number }) else { continue }
             t.aiName = a.name
+            guard !t.manualGroup else { continue }   // the user's own grouping wins
             t.group = t.ungrouped || a.group.isEmpty ? nil : a.group
         }
-        // Keep tabs of a group next to each other, in order of first appearance.
+        regroupOrder()
+        if let s = selectedSession { window?.title = s.displayTitle }
+    }
+
+    // MARK: - Moving tabs
+
+    /// Takes a tab from another window, keeping its shell running.
+    func adopt(_ s: TerminalSession, at index: Int?) {
+        s.onExit = { [weak self] session in self?.removeTab(session) }
+        s.onMetadataChange = { [weak self] _ in self?.scheduleOrganize() }
+        root.layoutSubtreeIfNeeded()
+        model.tabs.insert(s, at: min(index ?? model.tabs.count, model.tabs.count))
+        s.view.frame = root.terminalContainer.bounds
+        s.view.autoresizingMask = [.width, .height]
+        root.terminalContainer.addSubview(s.view)
+        select(s)
+        scheduleOrganize()
+    }
+
+    /// Removes a tab without ending its shell, so another window can adopt it. Closes this
+    /// window if it was the last tab.
+    func detach(_ s: TerminalSession) { removeTab(s) }
+
+    /// Finds a dragged tab here or in another window, taking it out of the other window.
+    /// `foreign` is true when it came from another window.
+    private func claim(_ id: UUID) -> (tab: TerminalSession, foreign: Bool)? {
+        if let t = model.tabs.first(where: { $0.id == id }) { return (t, false) }
+        guard let (source, t) = TerminalWindowController.owner(of: id) else { return nil }
+        source.detach(t)
+        adopt(t, at: nil)
+        return (t, true)
+    }
+
+    private func dropTab(_ id: UUID, onto target: TerminalSession) {
+        guard let (s, foreign) = claim(id), s !== target, let from = model.tabs.firstIndex(where: { $0 === s }) else { return }
+        model.tabs.remove(at: from)
+        guard let to = model.tabs.firstIndex(where: { $0 === target }) else { model.tabs.insert(s, at: from); return }
+        // Dragging rightwards lands after the target, leftwards before it; a tab from another
+        // window lands after it.
+        model.tabs.insert(s, at: !foreign && from > to ? to : to + 1)
+        // The tab joins the group of the place it was dropped.
+        if let g = WindowModel.visibleGroup(of: target) {
+            s.group = g; s.manualGroup = true; s.ungrouped = false
+        } else if s.group != nil {
+            s.group = nil; s.manualGroup = false; s.ungrouped = true
+        }
+        regroupOrder()
+        select(s)
+    }
+
+    private func dropTab(_ id: UUID, intoGroup group: String?) {
+        guard let (s, _) = claim(id) else { return }
+        if let group {
+            assign(s, to: group)
+        } else {
+            // Empty bar space: out of any group, at the end.
+            if s.group != nil { s.group = nil; s.manualGroup = false; s.ungrouped = true }
+            if let i = model.tabs.firstIndex(where: { $0 === s }) { model.tabs.remove(at: i); model.tabs.append(s) }
+            regroupOrder()
+        }
+        select(s)
+    }
+
+    /// Every open window controller, for moving tabs between windows.
+    nonisolated(unsafe) static var all: [WeakController] = []
+    struct WeakController { weak var value: TerminalWindowController? }
+
+    static func owner(of id: UUID) -> (TerminalWindowController, TerminalSession)? {
+        for c in all.compactMap(\.value) {
+            if let t = c.model.tabs.first(where: { $0.id == id }) { return (c, t) }
+        }
+        return nil
+    }
+
+    // MARK: - Groups
+
+    private func assign(_ tab: TerminalSession, to name: String) {
+        // Join at the end of the group, rather than pulling the group to the tab.
+        if tab.group != name, let i = model.tabs.firstIndex(where: { $0 === tab }) {
+            model.tabs.remove(at: i)
+            let last = model.tabs.lastIndex { $0.group == name }
+            model.tabs.insert(tab, at: last.map { $0 + 1 } ?? model.tabs.count)
+        }
+        tab.group = name
+        tab.manualGroup = true
+        tab.ungrouped = false
+        model.collapsedGroups.remove(name)
+        regroupOrder()
+    }
+
+    private func promptForGroupName(title: String, button: String, initial: String, _ done: @escaping (String) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = "Tabs in a group you make stay together; automatic organizing won't move them."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = initial
+        field.placeholderString = "Group name"
+        alert.accessoryView = field
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard let window else { return }
+        alert.beginSheetModal(for: window) { resp in
+            guard resp == .alertFirstButtonReturn else { return }
+            let v = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !v.isEmpty { done(String(v.prefix(40))) }
+        }
+    }
+
+    /// Keeps tabs of a group next to each other, in order of first appearance.
+    private func regroupOrder() {
         var order: [String] = []
         for t in model.tabs { let g = t.group ?? "\u{0}\(t.id)"; if !order.contains(g) { order.append(g) } }
         let sorted = model.tabs.sorted { a, b in
@@ -303,7 +453,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
             return model.tabs.firstIndex(where: { $0 === a })! < model.tabs.firstIndex(where: { $0 === b })!
         }
         if sorted.map(\.id) != model.tabs.map(\.id) { model.tabs = sorted }
-        if let s = selectedSession { window?.title = s.displayTitle }
+        root.needsLayout = true
     }
 
     // MARK: - NSWindowDelegate
@@ -318,6 +468,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        TerminalWindowController.all.removeAll { $0.value == nil || $0.value === self }
         organizeTask?.cancel()
         for t in model.tabs { t.close(); t.view.removeFromSuperview() }
         model.tabs.removeAll()

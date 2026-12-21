@@ -37,7 +37,9 @@ struct VerticalTabsView: View {
                 }
                 .padding(.horizontal, 6)
                 .padding(.bottom, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .modifier(GroupDropModifier(group: nil, model: model))
         }
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(6)
@@ -81,6 +83,8 @@ private struct SidebarSection: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu { GroupContextMenu(name: name, model: model) }
+                .modifier(GroupDropModifier(group: name, model: model))
             }
             if !collapsed {
                 ForEach(cluster.tabs) { tab in
@@ -138,6 +142,7 @@ private struct SidebarRow: View {
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .help(tab.cwd)
             .contextMenu { TabContextMenu(tab: tab, model: model) }
+            .modifier(TabDragModifier(tab: tab, model: model))
     }
 
     private var row: some View {
@@ -184,7 +189,20 @@ struct TabContextMenu: View {
     var body: some View {
         Button("Rename Tab…") { model.onRename(tab) }
         if tab.userName != nil { Button("Use Automatic Name") { tab.userName = nil } }
-        if tab.group != nil { Button("Remove from Group") { model.onUngroup(tab) } }
+        Menu("Group") {
+            Button("New Group…") { model.onNewGroup(tab) }
+            let others = model.groupNames.filter { $0 != WindowModel.visibleGroup(of: tab) }
+            if !others.isEmpty {
+                Divider()
+                ForEach(others, id: \.self) { name in
+                    Button("Move to “\(name)”") { model.onMoveToGroup(tab, name) }
+                }
+            }
+            if WindowModel.visibleGroup(of: tab) != nil {
+                Divider()
+                Button("Remove from Group") { model.onUngroup(tab) }
+            }
+        }
         Button("Organize Tabs Now") { model.onOrganize() }
         Divider()
         Menu("Tab Color") {
@@ -204,5 +222,19 @@ struct TabContextMenu: View {
         }
         Divider()
         Button("Close Tab") { model.onClose(tab) }
+    }
+}
+
+
+/// Actions for a whole group, from its header in either tab layout.
+struct GroupContextMenu: View {
+    let name: String
+    @Bindable var model: WindowModel
+
+    var body: some View {
+        Button("New Tab in Group") { model.onNewTabInGroup(name) }
+        Button("Rename Group…") { model.onRenameGroup(name) }
+        Divider()
+        Button("Ungroup Tabs") { model.onDissolveGroup(name) }
     }
 }

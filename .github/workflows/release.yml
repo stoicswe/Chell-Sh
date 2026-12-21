@@ -19,7 +19,16 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 commit ids, which actions/checkout cannot fetch (it always
+      # creates a SHA-1 repository). A plain clone detects the object format by itself.
+      - name: Check out
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          git clone --no-checkout --depth=1 "$REPO_URL" .
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          git log -1 --format='Building %H (%s)'
 
       - name: Select newest Xcode
         run: |

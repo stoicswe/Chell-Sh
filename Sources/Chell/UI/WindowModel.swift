@@ -17,6 +17,29 @@ final class WindowModel {
     @ObservationIgnored var onRename: (TerminalSession) -> Void = { _ in }
     @ObservationIgnored var onOrganize: () -> Void = {}
     @ObservationIgnored var onUngroup: (TerminalSession) -> Void = { _ in }
+    /// Asks for a name and puts the tab in a new group.
+    @ObservationIgnored var onNewGroup: (TerminalSession) -> Void = { _ in }
+    @ObservationIgnored var onMoveToGroup: (TerminalSession, String) -> Void = { _, _ in }
+    @ObservationIgnored var onRenameGroup: (String) -> Void = { _ in }
+    @ObservationIgnored var onDissolveGroup: (String) -> Void = { _ in }
+    @ObservationIgnored var onNewTabInGroup: (String) -> Void = { _ in }
+    /// A dragged tab (by id, possibly from another window) was dropped on a tab.
+    @ObservationIgnored var onDropTab: (UUID, TerminalSession) -> Void = { _, _ in }
+    /// A dragged tab was dropped on a group header, or on empty bar space (nil: no group).
+    @ObservationIgnored var onDropOnGroup: (UUID, String?) -> Void = { _, _ in }
+
+    /// The group a tab is shown in: groups the user made always count; automatic ones only
+    /// while AI organization is on.
+    static func visibleGroup(of t: TerminalSession) -> String? {
+        t.manualGroup || AppSettings.shared.aiTabOrganization ? t.group : nil
+    }
+
+    /// Names of the groups shown in this window, in tab order.
+    var groupNames: [String] {
+        var out: [String] = []
+        for t in tabs { if let g = WindowModel.visibleGroup(of: t), !out.contains(g) { out.append(g) } }
+        return out
+    }
 
     var selected: TerminalSession? { tabs.first { $0.id == selectedID } }
 
@@ -34,13 +57,14 @@ final class WindowModel {
         var currentGroup: String?
         func flush() {
             guard !current.isEmpty else { return }
-            let named = current.count > 1 ? currentGroup : nil
+            // An automatic group needs two tabs to be worth showing; one the user made always shows.
+            let named = current.count > 1 || current.contains(where: \.manualGroup) ? currentGroup : nil
             out.append(Cluster(id: current.map(\.id.uuidString).joined(), name: named, tabs: current,
                                color: named.map(WindowModel.color(for:)) ?? .clear))
             current = []
         }
         for t in tabs {
-            let g = AppSettings.shared.aiTabOrganization ? t.group : nil
+            let g = WindowModel.visibleGroup(of: t)
             if g == nil || g != currentGroup { flush() }
             currentGroup = g
             current.append(t)
