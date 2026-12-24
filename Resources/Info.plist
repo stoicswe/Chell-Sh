@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleAlternateNames</key>
+	<array>
+		<string>Chell Terminal</string>
+		<string>Chell Term</string>
+		<string>Chell Console</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Chell</string>
 	<key>CFBundleExecutable</key>
