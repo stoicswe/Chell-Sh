@@ -32,7 +32,11 @@ struct VerticalTabsView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(model.clusters) { cluster in
-                        SidebarSection(cluster: cluster, model: model)
+                        if let gap = cluster.gap {
+                            GapView(shape: RoundedRectangle(cornerRadius: 9, style: .continuous), height: gap.size.height)
+                        } else {
+                            SidebarSection(cluster: cluster, model: model)
+                        }
                     }
                 }
                 .padding(.horizontal, 6)
@@ -46,6 +50,7 @@ struct VerticalTabsView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.tabs.map(\.id))
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.tabs.map { $0.group ?? "" })
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.collapsedGroups)
+        .animation(.spring(response: 0.28, dampingFraction: 0.88), value: model.dropGap)
         .coordinateSpace(.named(WindowModel.tabSpace))
     }
 }
@@ -87,9 +92,14 @@ private struct SidebarSection: View {
                 .modifier(GroupDropModifier(group: name, model: model, zone: .sidebar, cornerRadius: 8))
             }
             if !collapsed {
-                ForEach(cluster.tabs) { tab in
-                    SidebarRow(tab: tab, model: model, tint: cluster.name != nil ? cluster.color : nil)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                ForEach(cluster.slots) { slot in
+                    switch slot {
+                    case .tab(let tab):
+                        SidebarRow(tab: tab, model: model, tint: cluster.name != nil ? cluster.color : nil)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    case .gap(let gap):
+                        GapView(shape: RoundedRectangle(cornerRadius: 9, style: .continuous), height: gap.size.height)
+                    }
                 }
             }
         }
@@ -122,7 +132,7 @@ private struct SidebarRow: View {
     }
 
     var body: some View {
-        Button { model.onSelect(tab) } label: { row }
+        Button { model.onSelect(tab) } label: { row(selected: isSelected) }
             .buttonStyle(.plain)
             .overlay(alignment: .trailing) {
                 if model.tabs.count > 1 {
@@ -136,10 +146,12 @@ private struct SidebarRow: View {
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .help(tab.cwd)
             .contextMenu { TabContextMenu(tab: tab, model: model) }
-            .modifier(TabDragModifier(tab: tab, model: model, zone: .sidebar, cornerRadius: 9))
+            .modifier(TabDragModifier(tab: tab, model: model, zone: .sidebar) {
+                AnyView(LiftedTab(tab: tab, shape: RoundedRectangle(cornerRadius: 9, style: .continuous)) { row(selected: isSelected) })
+            })
     }
 
-    private var row: some View {
+    private func row(selected: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .medium))
@@ -147,8 +159,8 @@ private struct SidebarRow: View {
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 1) {
                 Text(tab.displayTitle)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? .primary : .secondary)
                     .lineLimit(1)
                 Text(subtitle)
                     .font(.system(size: 10))
@@ -157,7 +169,7 @@ private struct SidebarRow: View {
                     .truncationMode(.head)
             }
             Spacer(minLength: 0)
-            if tab.hasBell && !isSelected {
+            if tab.hasBell && !selected {
                 Circle().fill(.orange).frame(width: 6, height: 6)
             }
             if model.tabs.count > 1 { Color.clear.frame(width: 16, height: 16) }
@@ -167,8 +179,8 @@ private struct SidebarRow: View {
         .background {
             let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
             if let c = tab.tabColor {
-                shape.fill(c.opacity(isSelected ? 0.34 : hovering ? 0.24 : 0.16))
-            } else if isSelected { shape.fill(.primary.opacity(0.12)) }
+                shape.fill(c.opacity(selected ? 0.34 : hovering ? 0.24 : 0.16))
+            } else if selected { shape.fill(.primary.opacity(0.12)) }
             else if hovering { shape.fill(.primary.opacity(0.05)) }
         }
         .contentShape(Rectangle())

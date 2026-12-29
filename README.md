@@ -9,7 +9,7 @@ A minimalist, fast terminal for macOS, written in Swift, with Liquid Glass throu
 - **Rendering**: CoreText with a per-line render cache. Box-drawing, block and Powerline glyphs are drawn as shapes so they join without gaps.
 - **Liquid Glass**: a frosted glass window background, a glass block cursor that glides between cells, and a glass tab strip.
 - **Tabs**: `⌘N` opens a new tab, `⇧⌘N` a new window, `⌘W` closes, `⌘1`–`⌘9` select, `⇧⌘[` / `⇧⌘]` switch. New tabs open in the current tab's folder.
-- **Apple Intelligence tab organization** (on by default): the on-device model names tabs and groups related ones into tinted clusters. Without Apple Intelligence, tabs are grouped by git repository or project folder.
+- **Apple Intelligence tab organization** (on by default): the on-device model names tabs and groups related ones into tinted clusters. Names combine the tab's path with the last command that succeeded (failed commands, and ones like `ls` and `cd`, don't count). Without Apple Intelligence, tabs get names like `git push · Website` and are grouped by git repository or project folder.
 - **Automatic Secure Keyboard Entry**: turned on only while a program is asking for a password (echo off in canonical mode, as with `sudo`, `ssh` and `passwd`), and off right after.
 - **zsh integration**: your own `.zshenv`/`.zprofile`/`.zshrc` load as usual. Chell adds:
   - prompt marks, with green or red status markers and `⌘↑` / `⌘↓` to jump between prompts

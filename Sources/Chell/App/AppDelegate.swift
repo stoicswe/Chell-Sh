@@ -85,12 +85,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Opens a dragged-out tab in its own window where it was dropped.
     private func detachTab(_ id: UUID, at point: NSPoint) {
         guard let (source, tab) = TerminalWindowController.owner(of: id) else { return }
-        // A window's only tab: dragging it out would just recreate the same window.
-        guard source.model.tabs.count > 1 else { return }
+        let topLeft = NSPoint(x: point.x - 120, y: point.y + 14)
+        // A window's only tab: the window itself goes there.
+        guard source.model.tabs.count > 1 else { source.window?.setFrameTopLeftPoint(topLeft); return }
         source.detach(tab)
         let wc = TerminalWindowController(adopting: tab)
         if let w = wc.window, let size = source.window?.frame.size { w.setFrame(NSRect(origin: w.frame.origin, size: size), display: false) }
-        wc.window?.setFrameTopLeftPoint(NSPoint(x: point.x - 120, y: point.y + 14))
+        wc.window?.setFrameTopLeftPoint(topLeft)
         track(wc)
     }
 

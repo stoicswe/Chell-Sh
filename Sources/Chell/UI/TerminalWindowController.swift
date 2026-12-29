@@ -85,6 +85,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     let model = WindowModel()
     private let organizer = TabOrganizer()
     private var organizeTask: Task<Void, Never>?
+    private var organizeAgain = false
     private(set) var root: WindowRootView!
     var onClose: ((TerminalWindowController) -> Void)?
 
@@ -104,7 +105,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.delegate = self
 
-        let host = NSHostingView(rootView: TabBarView(model: model))
+        let host = TabBarHostingView(rootView: TabBarView(model: model))
         host.sizingOptions = []
         host.safeAreaRegions = []   // the bar lives in the title bar; don't inset it below
         let side = NSHostingView(rootView: VerticalTabsView(model: model, headerHeight: 30))
@@ -114,7 +115,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
         window.contentView = root
 
         model.onNewTab = { [weak self] in self?.newTab() }
-        model.onSelect = { [weak self] in self?.select($0) }
+        model.onSelect = { [weak self] tab in
+            guard let self, self.model.tabs.contains(where: { $0 === tab }) else { return }   // not one just dragged away
+            self.select(tab)
+        }
         model.onClose = { [weak self] in self?.closeTab($0) }
         model.onRename = { [weak self] in self?.rename($0) }
         model.onOrganize = { [weak self] in self?.organizeNow(force: true) }
@@ -130,8 +134,6 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         model.onMoveToGroup = { [weak self] tab, name in self?.assign(tab, to: name) }
-        model.onDropTab = { [weak self] id, target in self?.dropTab(id, onto: target) }
-        model.onDropOnGroup = { [weak self] id, group in self?.dropTab(id, intoGroup: group) }
         model.onRenameGroup = { [weak self] old in
             self?.promptForGroupName(title: "Rename Group", button: "Rename", initial: old) { name in
                 guard let self else { return }
@@ -307,6 +309,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
 
     func organizeNow(force: Bool) {
         guard AppSettings.shared.aiTabOrganization else { return }
+        // Something changed while the model was busy: look again when it is done.
+        if organizer.isBusy { organizeAgain = true; return }
         let tabs = model.tabs
         let snapshots = tabs.map { t in
             let fg = t.foregroundProcess
@@ -314,6 +318,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
             return TabSnapshot(number: t.number, directory: t.cwd.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
                                gitRepository: TabOrganizer.gitRepository(for: t.cwd),
                                process: (fg == nil || fg == shellName || fg == "login") ? nil : fg,
+                               lastSuccessfulCommand: t.lastSuccessfulCommand,
                                recentCommands: t.recentCommands)
         }
         model.engineLabel = organizer.engine == .appleIntelligence ? "Apple Intelligence" : "project detection"
@@ -322,6 +327,9 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
             self.model.isOrganizing = self.organizer.engine == .appleIntelligence
             let result = await self.organizer.organize(snapshots, force: force)
             self.model.isOrganizing = false
+            if self.organizeAgain { self.organizeAgain = false; self.scheduleOrganize() }
+            // Don't move tabs around under a drag.
+            while self.model.draggingID != nil { try? await Task.sleep(for: .milliseconds(200)) }
             guard let result, AppSettings.shared.aiTabOrganization else { return }
             self.apply(result)
         }
@@ -357,68 +365,48 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate {
     /// window if it was the last tab.
     func detach(_ s: TerminalSession) { removeTab(s) }
 
-    /// Finds a dragged tab here or in another window, taking it out of the other window.
-    /// `foreign` is true when it came from another window.
-    private func claim(_ id: UUID) -> (tab: TerminalSession, foreign: Bool)? {
-        if let t = model.tabs.first(where: { $0.id == id }) { return (t, false) }
-        guard let (source, t) = TerminalWindowController.owner(of: id) else { return nil }
-        source.detach(t)
-        adopt(t, at: nil)
-        return (t, true)
-    }
-
-    private func dropTab(_ id: UUID, onto target: TerminalSession) {
-        guard let (s, foreign) = claim(id), s !== target, let from = model.tabs.firstIndex(where: { $0 === s }) else { return }
-        model.tabs.remove(at: from)
-        guard let to = model.tabs.firstIndex(where: { $0 === target }) else { model.tabs.insert(s, at: from); return }
-        // Dragging rightwards lands after the target, leftwards before it; a tab from another
-        // window lands after it.
-        model.tabs.insert(s, at: !foreign && from > to ? to : to + 1)
-        // The tab joins the group of the place it was dropped.
-        if let g = WindowModel.visibleGroup(of: target) {
-            s.group = g; s.manualGroup = true; s.ungrouped = false
-        } else if s.group != nil {
+    /// Puts a dragged tab, from this or another window, where the gap is.
+    func drop(_ id: UUID, in gap: TabGap) {
+        guard let (source, s) = TerminalWindowController.owner(of: id) else { return }
+        // A tab alone in its group brings the group along.
+        let bringsGroup = !source.model.tabs.contains { $0 !== s && $0.group == s.group }
+        if source === self {
+            model.tabs.removeAll { $0 === s }
+            model.tabs.insert(s, at: min(gap.index, model.tabs.count))
+        } else {
+            source.detach(s)
+            adopt(s, at: gap.index)
+        }
+        if let g = gap.group {
+            if s.group != g { s.group = g; s.manualGroup = true; s.ungrouped = false }
+        } else if s.group != nil, !bringsGroup {
             s.group = nil; s.manualGroup = false; s.ungrouped = true
         }
         regroupOrder()
         select(s)
     }
 
-    private func dropTab(_ id: UUID, intoGroup group: String?) {
-        guard let (s, _) = claim(id) else { return }
-        if let group {
-            assign(s, to: group)
-        } else {
-            // Empty bar space: out of any group, at the end.
-            if s.group != nil { s.group = nil; s.manualGroup = false; s.ungrouped = true }
-            if let i = model.tabs.firstIndex(where: { $0 === s }) { model.tabs.remove(at: i); model.tabs.append(s) }
-            regroupOrder()
-        }
-        select(s)
+    /// Where a tab sits on screen in one of the tab strips.
+    func screenFrame(of id: UUID, in zone: TabZone) -> NSRect? {
+        guard let window, let f = model.frame(of: id, in: zone) else { return nil }
+        let host: NSView = zone == .sidebar ? root.sidebar : root.tabBar
+        return window.convertToScreen(host.convert(f, to: nil))
     }
 
-    /// The drop target under a screen point, in whichever tab strip is showing.
-    func dropTarget(atScreenPoint p: NSPoint) -> TabDropTarget? {
-        guard let window else { return nil }
-        let vertical = AppSettings.shared.tabLayout == .vertical
-        let host: NSView = vertical ? root.sidebar : root.tabBar
-        let zone: TabZone = vertical ? .sidebar : .bar
+    /// The tab strip that is showing, and a screen point in its coordinates (top-left origin).
+    private var strip: NSView { AppSettings.shared.tabLayout == .vertical ? root.sidebar : root.tabBar }
+    func stripPoint(fromScreen p: NSPoint) -> CGPoint {
         // NSHostingView is flipped, matching SwiftUI's top-left coordinates.
-        let local = host.convert(window.convertPoint(fromScreen: p), from: nil)
-        guard !host.isHidden, host.bounds.contains(local) else { return nil }
-        if let id = model.tabFrames[zone]?.first(where: { $0.value.values.contains { $0.contains(local) } })?.key,
-           model.tabs.contains(where: { $0.id == id }) { return .tab(id) }
-        if let g = model.groupFrames[zone]?.first(where: { $0.value.values.contains { $0.contains(local) } })?.key,
-           model.groupNames.contains(g) { return .group(g) }
-        return .bar
+        strip.convert(window?.convertPoint(fromScreen: p) ?? p, from: nil)
     }
 
-    func drop(_ id: UUID, on target: TabDropTarget) {
-        switch target {
-        case .tab(let t): if let tab = model.tabs.first(where: { $0.id == t }) { dropTab(id, onto: tab) }
-        case .group(let g): dropTab(id, intoGroup: g)
-        case .bar: dropTab(id, intoGroup: nil)
-        }
+    /// Where a dragged tab would land for a screen point; nil if it isn't over the tab strip.
+    func gap(atScreenPoint p: NSPoint, dragging id: UUID, size: CGSize) -> TabGap? {
+        let vertical = AppSettings.shared.tabLayout == .vertical
+        let local = stripPoint(fromScreen: p)
+        // A little slack below the bar, so the tab doesn't jump out while sliding along it.
+        guard !strip.isHidden, strip.bounds.insetBy(dx: 0, dy: vertical ? 0 : -8).contains(local) else { return nil }
+        return model.gap(at: vertical ? local.y : local.x, in: vertical ? .sidebar : .bar, dragging: id, size: size)
     }
 
     /// Every open window controller, for moving tabs between windows.

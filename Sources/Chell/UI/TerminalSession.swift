@@ -17,6 +17,8 @@ final class TerminalSession: Identifiable, TerminalDelegate {
     var userName: String?
     var group: String?
     var recentCommands: [String] = []
+    /// The last command that exited with status 0, leaving out ones like `ls` and `cd`.
+    var lastSuccessfulCommand: String?
     var runningCommand: String?
     var lastExitStatus: Int32?
     var isSecureInput = false
@@ -49,8 +51,8 @@ final class TerminalSession: Identifiable, TerminalDelegate {
     }
 
     var fallbackTitle: String {
-        if let cmd = runningCommand?.split(separator: " ").first { return String(cmd) }
-        return TerminalSession.abbreviate(cwd)
+        TabOrganizer.plainName(activity: (runningCommand ?? lastSuccessfulCommand).flatMap(CommandSummary.summary),
+                               directory: cwd)
     }
 
     static func abbreviate(_ path: String) -> String {
@@ -77,6 +79,7 @@ final class TerminalSession: Identifiable, TerminalDelegate {
         colorID = saved.colorID
         manualGroup = saved.manualGroup ?? false
         recentCommands = saved.recentCommands
+        lastSuccessfulCommand = saved.lastSuccessfulCommand
         restoredHistory = saved.history
     }
 
@@ -170,8 +173,10 @@ final class TerminalSession: Identifiable, TerminalDelegate {
     }
 
     func terminal(_ t: Terminal, commandFinished status: Int32) {
+        if status == 0, let c = runningCommand, CommandSummary.summary(of: c) != nil { lastSuccessfulCommand = c }
         runningCommand = nil
         lastExitStatus = status
+        onMetadataChange?(self)
     }
 
     func terminalPromptShown(_ t: Terminal) {
